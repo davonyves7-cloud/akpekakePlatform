@@ -1,0 +1,5 @@
+{
+  "folders": [{ "path": "backend", "name": "Backend (Laravel)" }, { "path": "frontend", "name": "Frontend (React)" }, { "path": "documentation", "name": "Documentation" }],
+  "settings": { "files.eol": "\n", "editor.formatOnSave": false },
+  "extensions": { "recommendations": ["bmewburn.vscode-intelephense-client", "dsznajder.es7-react-js-snippets", "dbaeumer.vscode-eslint"] }
+}

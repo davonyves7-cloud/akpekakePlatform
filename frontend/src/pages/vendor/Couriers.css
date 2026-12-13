@@ -1,0 +1,24 @@
+.courier-section{max-width:760px;margin:0 auto}
+.courier-grid{display:grid;grid-template-columns:1fr;gap:.65rem}
+.courier-card{padding:.8rem}
+.courier-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.65rem}
+.courier-details{min-width:0}
+.courier-details h2{margin-bottom:.1rem;font-size:1rem}
+.courier-details p{margin:.05rem 0}
+.courier-actions{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.7rem}
+.courier-actions .btn{min-width:0;padding:0 .55rem}
+.courier-add-button{margin-top:.65rem}
+.courier-incidents,.courier-load-panel{max-width:760px;margin:1rem auto 0}
+.courier-incidents h2,.courier-load-panel h2{font-size:1rem}
+.incident-list{display:grid;gap:.65rem}
+.incident-item{padding:.75rem;border:1px solid var(--line);border-radius:12px}
+.incident-item p{margin:.35rem 0}
+.incident-item .row{gap:.5rem}
+.incident-item .btn{min-height:40px;font-size:.82rem;padding:0 .7rem}
+.courier-form-actions{justify-content:flex-end;margin-top:.5rem}
+.assignment-order{display:grid;gap:.2rem;padding:.75rem;margin:.4rem 0 .8rem;border-radius:10px;background:#FBFAF7;font-size:.88rem;overflow-wrap:anywhere}
+.load-progress{display:flex;align-items:center;gap:.65rem}
+.load-progress progress{width:7.5rem;height:.55rem;accent-color:var(--green)}
+@media(min-width:640px){
+  .courier-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

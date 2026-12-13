@@ -1,0 +1,7 @@
+.feature-header{background:var(--navy);color:#fff;margin:-1rem -1rem 1rem;padding:1rem}
+.feature-header a{display:inline-block;margin-bottom:.3rem;color:#C9D6EA;text-decoration:none;font-size:.82rem}
+.feature-header h1{color:#fff;font-size:1.35rem}
+@media(min-width:768px){
+  .feature-header{margin:-1.5rem -1.5rem 1.25rem;padding:1.2rem 1.5rem}
+  .feature-header h1{font-size:1.5rem}
+}
