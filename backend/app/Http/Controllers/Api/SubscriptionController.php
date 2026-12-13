@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Payment;
 use App\Models\SubscriptionPlan;
+use App\Models\Subscription;
 use App\Support\Tenant;
 use Illuminate\Http\Request;
 
@@ -12,11 +13,28 @@ class SubscriptionController extends Controller
 {
     public function plans() { return SubscriptionPlan::where('is_active', true)->orderBy('position')->get(); }
 
-    public function current()
+    public function current(Request $r)
     {
-        $sub = Tenant::business()->activeSubscription();
-        return ['subscription' => $sub, 'active' => (bool) $sub, 'payments' => Payment::with('plan:id,name')->latest('id')->limit(50)->get(),
-            'mobile_money_available' => (bool) config('services.mobile_money.enabled')];
+        $r->validate(['page' => 'nullable|integer|min:1']);
+        $business = Tenant::business();
+        $active = $business->activeSubscription();
+        $sub = $active ?: Subscription::withoutGlobalScopes()->with('plan')
+            ->where('business_id', $business->id)->latest('starts_at')->first();
+        $status = $active ? 'active' : match ($sub?->status) {
+            'pending' => 'pending',
+            'cancelled' => 'cancelled',
+            default => $sub ? 'expired' : 'none',
+        };
+
+        return [
+            'subscription' => $sub,
+            'active' => (bool) $active,
+            'subscription_status' => $status,
+            'business_status' => $business->status,
+            'payments' => Payment::with('plan:id,name')->latest('id')->paginate(10),
+            // The provider configuration flag alone does not mean an adapter can process payments.
+            'mobile_money_available' => false,
+        ];
     }
 
     /**

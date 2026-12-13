@@ -41,15 +41,17 @@ Codes métier : `subscription_expired` (402), `feature_locked` (403), `quota_rea
 | `PUT /channels/whatsapp` | [settings.manage] ; le jeton est chiffré et n’est jamais renvoyé |
 | `PUT /settings/account`, `/settings/business`, `GET/PUT /settings/risk-rules` | |
 | `GET/POST/PUT /team` | propriétaire + offre `team` |
-| `GET /subscription`, `POST /subscription/checkout` | propriétaire (checkout → 503 tant qu’aucun prestataire) |
+| `GET /subscription`, `POST /subscription/checkout` | propriétaire (`GET` renvoie le dernier état d’abonnement et les paiements paginés; checkout indisponible tant qu’un adaptateur réel n’existe pas) |
 | `GET /notifications`, `POST /notifications/read/{id?}` | |
 
 ## Livreur
 `GET /courier/stats` · `GET /courier/deliveries?scope=active\|history` · `GET /courier/deliveries/{id}` · `POST …/start` (génère l’OTP, envoyé au client) · `POST …/deliver {otp, comment}` (5 essais max) · `POST …/fail {reason: courier_absent|bad_address|absent|refused|loading_problem|other, comment}`. Un livreur désactivé perd ses jetons et ne peut plus accéder à l’espace livreur.
 
 ## Administrateur
-`GET /admin/messages-overview` (compteurs uniquement) · `GET /admin/subscriptions?status=active|expired|pending|manual|paid&q=…` · `GET /admin/subscriptions/{businessId}/history`.
+`GET /admin/messages-overview` (compteurs uniquement) · `GET /admin/subscriptions?status=active|expired|pending|manual|paid&q=…&plan_id=…&ends_from=YYYY-MM-DD&ends_to=YYYY-MM-DD` · `GET /admin/subscriptions/{businessId}/history`.
 
 `POST /admin/businesses/{businessId}/subscription-activation` (admin uniquement) accepte `action=activate|change` avec `plan_id`, `duration_days` (1–3650), `reason=trial|promotion|partnership|complimentary|other`, et `reason_details`/`comment` facultatifs; `action=extend` prolonge un abonnement manuel actif et `action=deactivate` l’annule. Ces opérations sont journalisées et ne créent aucun paiement. Le statut du compte boutique reste séparé via `PUT /admin/businesses/{id}/status`.
 
-`GET /admin/stats, /admin/businesses, /admin/users, /admin/plans, /admin/payments, /admin/logs, /admin/services` · `PUT /admin/users/{id}/active` · `POST|PUT /admin/plans` (nom, description, prix, durée en jours, limites, fonctionnalités, visibilité) · `POST /admin/payments` (paiement **réellement reçu**; active l’abonnement et crée une ligne de paiement) · `PUT /admin/payments/{id}`. Les plans gratuits ne peuvent pas être enregistrés comme paiements.
+`GET /admin/stats, /admin/businesses, /admin/users, /admin/plans, /admin/payments, /admin/logs, /admin/services` · `PUT /admin/users/{id}/active` · `POST|PUT /admin/plans` (nom, description, prix, durée en jours, limites, fonctionnalités, visibilité) · `POST /admin/payments` (paiement **réellement reçu**; active l’abonnement et crée une ligne de paiement) · `PUT /admin/payments/{id}`. `/admin/payments?business_id=…` filtre l’historique d’une boutique. `/admin/logs` accepte `q`, `type` (préfixe d’action), `date_from`, `date_to` et `per_page` (1–50). Les accès refusés authentifiés et les changements sensibles sont journalisés; les journaux ne contiennent pas le corps des conversations. Les plans gratuits ne peuvent pas être enregistrés comme paiements.
+
+Mobile Money reste indisponible tant qu’aucun adaptateur réel n’est branché. Une variable d’environnement seule ne rend pas les paiements disponibles et aucune transaction n’est simulée.

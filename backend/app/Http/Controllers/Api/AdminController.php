@@ -35,7 +35,8 @@ class AdminController extends Controller
         return [
             'businesses' => Business::count(), 'active_businesses' => Business::where('status', 'active')->count(),
             'suspended_businesses' => Business::where('status', 'suspended')->count(),
-            'paid_subscriptions' => Subscription::withoutGlobalScopes()->where('status', 'active')->where('activation_type', 'paid')->count(),
+            'paid_subscriptions' => Subscription::withoutGlobalScopes()->where('status', 'active')->where('activation_type', 'paid')
+                ->where('starts_at', '<=', now())->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', now()))->count(),
             'orders_total' => Order::withoutGlobalScopes()->count(),
             'revenue_xof' => (int) Payment::withoutGlobalScopes()->where('status', 'paid')->sum('amount'),
             'pending_payments' => Payment::withoutGlobalScopes()->where('status', 'pending')->count(),
@@ -45,7 +46,16 @@ class AdminController extends Controller
     public function businesses(Request $r)
     {
         $q = Business::with('owner:id,name,email')->latest('id');
-        if ($s = trim((string) $r->query('q'))) $q->where('name', 'like', "%$s%");
+        if ($s = trim((string) $r->query('q'))) {
+            $q->where(function ($query) use ($s) {
+                $query->where('name', 'like', "%$s%")
+                    ->orWhereHas('owner', fn ($owner) => $owner->where('name', 'like', "%$s%")->orWhere('email', 'like', "%$s%"));
+            });
+        }
+        if ($status = $r->query('status')) {
+            $r->validate(['status' => 'in:active,suspended']);
+            $q->where('status', $status);
+        }
         return $q->paginate(20)->through(function ($b) {
             $sub = $b->activeSubscription();
             return $b->setAttribute('plan', $sub?->plan?->name)->setAttribute('subscription_ends_at', $sub?->ends_at)
@@ -77,7 +87,10 @@ class AdminController extends Controller
 
     public function payments(Request $r)
     {
-        return Payment::withoutGlobalScopes()->with(['plan:id,name'])->latest('id')->paginate(30)->through(fn ($p) => $p->setAttribute('business_name', Business::find($p->business_id)?->name));
+        $d = $r->validate(['business_id' => 'nullable|integer|exists:businesses,id']);
+        $q = Payment::withoutGlobalScopes()->with(['plan:id,name'])->latest('id');
+        if (! empty($d['business_id'])) $q->where('business_id', $d['business_id']);
+        return $q->paginate(30)->through(fn ($p) => $p->setAttribute('business_name', Business::find($p->business_id)?->name));
     }
 
     /** Enregistre un paiement REÇU HORS PLATEFORME (espèces, virement, Mobile Money manuel). Aucun paiement n'est simulé. */
@@ -112,9 +125,31 @@ class AdminController extends Controller
         return $p;
     }
 
-    public function logs()
+    public function logs(Request $r)
     {
-        return ActivityLog::with('user:id,name,email')->latest('id')->paginate(50);
+        $d = $r->validate([
+            'q' => 'nullable|string|max:120',
+            'type' => 'nullable|string|max:80',
+            'date_from' => 'nullable|date_format:Y-m-d',
+            'date_to' => 'nullable|date_format:Y-m-d|after_or_equal:date_from',
+            'per_page' => 'nullable|integer|min:1|max:50',
+        ]);
+        $q = ActivityLog::with('user:id,name,email')->latest('id');
+        if (! empty($d['type'])) $q->where('action', 'like', $d['type'].'%');
+        if (! empty($d['date_from'])) $q->whereDate('created_at', '>=', $d['date_from']);
+        if (! empty($d['date_to'])) $q->whereDate('created_at', '<=', $d['date_to']);
+        if (! empty($d['q'])) {
+            $search = $d['q'];
+            $q->where(function ($query) use ($search) {
+                $query->where('action', 'like', "%$search%")
+                    ->orWhere('subject_type', 'like', "%$search%")
+                    ->orWhere('subject_id', 'like', "%$search%")
+                    ->orWhere('business_id', 'like', "%$search%")
+                    ->orWhere('ip', 'like', "%$search%")
+                    ->orWhereHas('user', fn ($user) => $user->where('name', 'like', "%$search%")->orWhere('email', 'like', "%$search%"));
+            });
+        }
+        return $q->paginate($d['per_page'] ?? 50);
     }
 
     public function users(Request $r)
@@ -142,7 +177,7 @@ class AdminController extends Controller
             ['key' => 'whatsapp_app_secret', 'label' => 'WhatsApp — secret de l’application Meta', 'configured' => (bool) config('services.whatsapp.app_secret')],
             ['key' => 'whatsapp_verify_token', 'label' => 'WhatsApp — jeton de vérification du webhook', 'configured' => (bool) config('services.whatsapp.verify_token')],
             ['key' => 'whatsapp_template', 'label' => 'WhatsApp — modèle de confirmation approuvé', 'configured' => (bool) config('services.whatsapp.confirmation_template')],
-            ['key' => 'mobile_money', 'label' => 'Mobile Money (Flooz / TMoney)', 'configured' => (bool) config('services.mobile_money.enabled')],
+            ['key' => 'mobile_money', 'label' => 'Mobile Money (Flooz / TMoney)', 'configured' => false, 'message' => 'Aucun adaptateur de paiement Mobile Money n’est disponible. Aucun paiement ne peut être lancé en ligne.'],
             ['key' => 'mail', 'label' => 'Email (réinitialisation mot de passe)', 'configured' => config('mail.default') !== 'log'],
         ];
     }
@@ -162,8 +197,18 @@ class AdminController extends Controller
 
     public function subscriptions(Request $r)
     {
-        $filter = $r->query('status');
-        $search = trim((string) $r->query('q'));
+        $d = $r->validate([
+            'status' => 'nullable|in:active,expired,pending,manual,paid',
+            'q' => 'nullable|string|max:120',
+            'plan_id' => 'nullable|integer|exists:subscription_plans,id',
+            'ends_from' => 'nullable|date_format:Y-m-d',
+            'ends_to' => 'nullable|date_format:Y-m-d|after_or_equal:ends_from',
+        ]);
+        $filter = $d['status'] ?? null;
+        $search = trim((string) ($d['q'] ?? ''));
+        $planId = $d['plan_id'] ?? null;
+        $endsFrom = $d['ends_from'] ?? null;
+        $endsTo = $d['ends_to'] ?? null;
         $rows = Business::with('owner:id,name,email')->latest('id')->get()->map(function ($b) {
             $active = $b->activeSubscription();
             $last = $active ?: Subscription::withoutGlobalScopes()->with('plan')->where('business_id', $b->id)->latest('starts_at')->first();
@@ -179,13 +224,17 @@ class AdminController extends Controller
                 'state' => $subscriptionStatus === 'active' ? 'active' : ($subscriptionStatus === 'pending' ? 'pending' : 'expired'),
                 'starts_at' => $last?->starts_at, 'ends_at' => $last?->ends_at, 'limit' => $last?->plan?->max_orders_per_month,
                 'orders_this_month' => Order::withoutGlobalScopes()->where('business_id', $b->id)->where('created_at', '>=', now()->startOfMonth())->count()];
-        })->filter(function ($row) use ($filter, $search) {
+        })->filter(function ($row) use ($filter, $search, $planId, $endsFrom, $endsTo) {
             $matchesStatus = match ($filter) {
                 'active', 'expired', 'pending' => $row['subscription_status'] === $filter,
                 'manual', 'paid' => $row['activation_type'] === $filter,
                 default => true,
             };
             if (! $matchesStatus) return false;
+            if ($planId && (int) $row['plan_id'] !== (int) $planId) return false;
+            $endsAt = $row['ends_at']?->toDateString();
+            if ($endsFrom && (! $endsAt || $endsAt < $endsFrom)) return false;
+            if ($endsTo && (! $endsAt || $endsAt > $endsTo)) return false;
             if ($search === '') return true;
             foreach ([$row['business'], $row['business_slug'], $row['business_id'], $row['owner'], $row['owner_email']] as $value) {
                 if ($value !== null && stripos((string) $value, $search) !== false) return true;

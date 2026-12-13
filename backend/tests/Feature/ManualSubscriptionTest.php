@@ -186,6 +186,11 @@ class ManualSubscriptionTest extends TestCase
         $this->assertTrue($subscription->ends_at->equalTo($now->copy()->addDays(60)));
         $this->asToken($adminToken)->getJson('/api/v1/admin/stats')
             ->assertOk()->assertJsonPath('paid_subscriptions', 1)->assertJsonPath('revenue_xof', 10000);
+        $this->asToken($adminToken)->getJson("/api/v1/admin/payments?business_id=$business->id")
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.business_id', $business->id);
+        $subscription->update(['ends_at' => now()->subSecond()]);
+        $this->asToken($adminToken)->getJson('/api/v1/admin/stats')
+            ->assertOk()->assertJsonPath('paid_subscriptions', 0)->assertJsonPath('revenue_xof', 10000);
     }
 
     public function test_manual_subscription_expires_and_remains_read_only(): void

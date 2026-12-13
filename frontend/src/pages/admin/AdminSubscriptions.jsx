@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api, { errMsg } from '../../api';
 import useFetch from '../../useFetch';
-import { Async, Badge, Button, Empty, Input, Modal, Notice, PageHeader, Pager, Select, Table, Textarea } from '../../components/ui';
+import { Async, Badge, Button, Empty, Input, LinkButton, Modal, Notice, PageHeader, Pager, Select, Table, Textarea } from '../../components/ui';
 import { dateTime } from '../../format';
 
 const REASONS = [
@@ -122,7 +123,15 @@ function SubscriptionHistory({ row, onClose }) {
 }
 
 export default function AdminSubscriptions() {
-  const [filters, setFilters] = useState({ status: '', q: '', page: 1 });
+  const [searchParams] = useSearchParams();
+  const [filters, setFilters] = useState(() => ({
+    status: '',
+    q: searchParams.get('q') || '',
+    plan_id: '',
+    ends_from: '',
+    ends_to: '',
+    page: 1,
+  }));
   const [activation, setActivation] = useState(null);
   const [history, setHistory] = useState(null);
   const [message, setMessage] = useState(null);
@@ -163,13 +172,23 @@ export default function AdminSubscriptions() {
       <PageHeader title="Gestion des abonnements" />
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
       {plans.error && <Notice tone="red">Impossible de charger les forfaits : {plans.error}</Notice>}
-      <Input
-        id="subscription-search"
-        label="Rechercher une boutique, un propriétaire ou un identifiant"
-        type="search"
-        value={filters.q}
-        onChange={(event) => setFilters({ ...filters, q: event.target.value, page: 1 })}
-      />
+      <div className="grid g3 stack-m">
+        <Input
+          id="subscription-search"
+          label="Boutique, propriétaire ou identifiant"
+          type="search"
+          value={filters.q}
+          onChange={(event) => setFilters({ ...filters, q: event.target.value, page: 1 })}
+        />
+        <Select id="subscription-plan-filter" label="Filtrer par forfait" value={filters.plan_id} onChange={(event) => setFilters({ ...filters, plan_id: event.target.value, page: 1 })}>
+          <option value="">Tous les forfaits</option>
+          {(plans.data || []).map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
+        </Select>
+        <div className="grid g2">
+          <Input id="subscription-ends-from" label="Expiration à partir du" type="date" value={filters.ends_from} onChange={(event) => setFilters({ ...filters, ends_from: event.target.value, page: 1 })} />
+          <Input id="subscription-ends-to" label="Expiration jusqu’au" type="date" value={filters.ends_to} onChange={(event) => setFilters({ ...filters, ends_to: event.target.value, page: 1 })} />
+        </div>
+      </div>
       <div className="tabs" aria-label="Filtres des abonnements">
         {[
           ['', 'Toutes les boutiques'],
@@ -206,6 +225,7 @@ export default function AdminSubscriptions() {
                   {row.subscription_status === 'active' && <Button variant="danger" onClick={() => deactivateSubscription(row)}>Désactiver l’abonnement</Button>}
                   <Button variant="outline" onClick={() => changeBusinessStatus(row)}>{row.business_status === 'active' ? 'Suspendre la boutique' : 'Réactiver la boutique'}</Button>
                   <Button variant="ghost" onClick={() => setHistory(row)}>Historique</Button>
+                  <LinkButton variant="ghost" to={`/admin/paiements?business_id=${row.business_id}`}>Paiements</LinkButton>
                 </div>
               ) },
             ]} />

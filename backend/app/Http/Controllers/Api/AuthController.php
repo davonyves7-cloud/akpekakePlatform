@@ -59,7 +59,10 @@ class AuthController extends Controller
             ActivityLogger::log('auth.failed', null, ['email' => $d['email']], $u);
             return response()->json(['message' => 'Email ou mot de passe incorrect.'], 422);
         }
-        if (! $u->is_active) return response()->json(['message' => 'Compte désactivé. Contactez l’administrateur.'], 403);
+        if (! $u->is_active) {
+            ActivityLogger::log('auth.disabled_account_login', null, [], $u);
+            return response()->json(['message' => 'Compte désactivé. Contactez l’administrateur.'], 403);
+        }
         RateLimiter::clear($key);
         ActivityLogger::log('auth.login', null, [], $u);
         return response()->json(['token' => $u->createToken('spa')->plainTextToken] + self::payload($u));
@@ -69,6 +72,7 @@ class AuthController extends Controller
 
     public function logout(Request $r)
     {
+        ActivityLogger::log('auth.logout');
         $r->user()->currentAccessToken()?->delete();
         return response()->noContent();
     }

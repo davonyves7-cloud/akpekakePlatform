@@ -12,10 +12,12 @@ import { AuthProvider } from '../auth';
 import RequireRole from '../components/Guards';
 import Login from '../pages/public/Login';
 import Pricing from '../pages/public/Pricing';
+import AdminDashboard from '../pages/admin/AdminDashboard';
 import AdminSubscriptions from '../pages/admin/AdminSubscriptions';
 import Automations from '../pages/vendor/Automations';
 import Couriers from '../pages/vendor/Couriers';
 import Settings from '../pages/vendor/Settings';
+import Subscription from '../pages/vendor/Subscription';
 import { money, phoneIncomplete } from '../format';
 
 const wrap = (ui, path = '/') => render(<MemoryRouter initialEntries={[path]}><AuthProvider>{ui}</AuthProvider></MemoryRouter>);
@@ -142,6 +144,66 @@ test('abonnements admin : envoie une activation manuelle sans paiement', async (
     plan_id: 3,
   }));
   expect(await screen.findByText('Forfait activé manuellement.')).toBeInTheDocument();
+});
+
+test('abonnement vendeur : affiche l’état réel et ne lance pas un paiement non configuré', async () => {
+  api.get.mockImplementation((url) => Promise.resolve({ data:
+    url === '/subscription' ? {
+      subscription: {
+        plan: { name: 'Starter', price_xof: 5000, duration_days: 30 },
+        starts_at: '2025-01-01T00:00:00Z',
+        ends_at: '2025-01-31T00:00:00Z',
+        activation_type: 'paid',
+      },
+      active: true,
+      subscription_status: 'active',
+      business_status: 'active',
+      mobile_money_available: false,
+      payments: {
+        data: [{ id: 8, plan: { name: 'Starter' }, amount: 5000, provider: 'manual', status: 'paid', paid_at: '2025-01-01T00:00:00Z' }],
+        current_page: 1,
+        last_page: 1,
+      },
+    } : [{
+      id: 2, name: 'Starter', price_xof: 5000, duration_days: 30,
+    }],
+  }));
+  wrap(<Subscription />);
+
+  expect(await screen.findByRole('heading', { name: 'Starter' })).toBeInTheDocument();
+  expect(screen.getByText('Actif')).toBeInTheDocument();
+  expect(screen.getByText('Paiement enregistré')).toBeInTheDocument();
+  expect(screen.getByText(/Aucun prestataire Mobile Money/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Payer avec Flooz' })).toBeDisabled();
+  await userEvent.click(screen.getByRole('button', { name: 'Payer avec Flooz' }));
+  expect(api.post).not.toHaveBeenCalledWith('/subscription/checkout', expect.anything());
+});
+
+test('tableau de bord admin : présente les compteurs requis et les actions vendeurs', async () => {
+  api.get.mockImplementation((url) => Promise.resolve({ data:
+    url === '/admin/stats' ? { active_businesses: 6, paid_subscriptions: 3 }
+      : url === '/admin/businesses' ? { data: [{
+        id: 12, name: 'Boutique test', status: 'active', plan: 'Business', owner: { name: 'Afi' },
+      }] }
+        : url === '/admin/services' ? [
+          { key: 'whatsapp_app_secret', configured: false },
+          { key: 'mobile_money', configured: false, message: 'Aucun adaptateur de paiement Mobile Money n’est disponible.' },
+        ]
+          : { data: [{ id: 4, action: 'auth.failed', user: { email: 'owner@test.t' }, created_at: '2025-01-01T00:00:00Z' }] },
+  }));
+  api.put.mockResolvedValue({ data: {} });
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  wrap(<AdminDashboard />);
+
+  expect(await screen.findByText('6')).toBeInTheDocument();
+  expect(screen.getByText('Abonnements payés')).toBeInTheDocument();
+  expect(screen.getByText('Boutique test')).toBeInTheDocument();
+  expect(screen.getByText('Confidentialité')).toBeInTheDocument();
+  expect(screen.getByText('Journaux de sécurité')).toBeInTheDocument();
+  expect(screen.getByText('Connexion échouée')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'Suspendre' }));
+  await waitFor(() => expect(api.put).toHaveBeenCalledWith('/admin/businesses/12/status', { status: 'suspended' }));
+  vi.restoreAllMocks();
 });
 
 test('connexion : affiche le message d’erreur du serveur', async () => {

@@ -45,6 +45,9 @@ class SecurityTest extends TestCase
         Subscription::withoutGlobalScopes()->where('business_id', $b->id)->update(['status' => 'active', 'ends_at' => now()->subDay()]);
         $this->as($t)->postJson('/api/v1/orders', $this->orderPayload())->assertStatus(402)->assertJsonPath('code', 'subscription_expired');
         $this->as($t)->getJson("/api/v1/orders/$id")->assertOk(); // lecture conservée
+        $this->as($t)->getJson('/api/v1/subscription')->assertOk()
+            ->assertJsonPath('active', false)->assertJsonPath('subscription_status', 'expired')
+            ->assertJsonStructure(['payments' => ['data', 'current_page', 'last_page']]);
     }
 
     public function test_features_are_gated_by_plan(): void
@@ -64,13 +67,29 @@ class SecurityTest extends TestCase
 
     public function test_admin_cannot_read_vendor_conversations_and_vendor_cannot_use_admin(): void
     {
-        [, , $t] = $this->makeShop();
+        [$owner, , $t] = $this->makeShop();
         $admin = \App\Models\User::create(['name' => 'A', 'email' => 'a@t.test', 'password' => 'Password123', 'role' => 'admin']);
         $at = $admin->createToken('t')->plainTextToken;
         $this->as($at)->getJson('/api/v1/conversations')->assertForbidden();
         $this->as($at)->getJson('/api/v1/orders')->assertForbidden();
         $this->as($at)->getJson('/api/v1/admin/stats')->assertOk();
         $this->as($t)->getJson('/api/v1/admin/stats')->assertForbidden();
+        $this->assertDatabaseHas('activity_logs', ['user_id' => $owner->id, 'action' => 'security.access_denied']);
+    }
+
+    public function test_admin_security_logs_support_type_and_date_filters(): void
+    {
+        [$owner, , $ownerToken] = $this->makeShop();
+        $this->postJson('/api/v1/auth/login', ['email' => $owner->email, 'password' => 'incorrect'])->assertStatus(422);
+        $admin = \App\Models\User::create(['name' => 'Admin', 'email' => 'admin-logs@t.test', 'password' => 'Password123', 'role' => 'admin']);
+        $token = $admin->createToken('t')->plainTextToken;
+        $this->as($ownerToken)->getJson('/api/v1/admin/stats')->assertForbidden();
+
+        $today = now()->toDateString();
+        $this->as($token)->getJson("/api/v1/admin/logs?type=security.&date_from=$today&date_to=$today&per_page=10")
+            ->assertOk()->assertJsonFragment(['action' => 'security.access_denied']);
+        $this->as($token)->getJson("/api/v1/admin/logs?type=auth.&date_from=$today&date_to=$today&per_page=1")
+            ->assertOk()->assertJsonPath('data.0.action', 'auth.failed');
     }
 
     public function test_login_is_rate_limited_and_suspended_shop_is_blocked(): void
@@ -130,5 +149,11 @@ class SecurityTest extends TestCase
         [, , $t] = $this->makeShop();
         $plan = \App\Models\SubscriptionPlan::where('slug', 'starter')->first();
         $this->as($t)->postJson('/api/v1/subscription/checkout', ['plan_id' => $plan->id, 'provider' => 'flooz'])->assertStatus(503);
+
+        config(['services.mobile_money.enabled' => true]);
+        $this->as($t)->getJson('/api/v1/subscription')->assertOk()->assertJsonPath('mobile_money_available', false);
+        $this->as($t)->postJson('/api/v1/subscription/checkout', ['plan_id' => $plan->id, 'provider' => 'flooz'])
+            ->assertStatus(501)->assertJsonPath('code', 'payment_adapter_missing');
+        $this->assertSame(0, \App\Models\Payment::withoutGlobalScopes()->count());
     }
 }
